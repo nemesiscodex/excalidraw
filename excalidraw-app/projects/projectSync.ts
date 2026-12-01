@@ -57,6 +57,8 @@ const URL_PARAM = "project";
 const TAB_PROJECT_KEY = "excalidraw-tab-project";
 /** the project opened last in any tab (used by new tabs) */
 const LAST_PROJECT_KEY = "excalidraw-last-project";
+/** set once this browser's pre-projects canvas has become a project */
+const MIGRATED_KEY = "excalidraw-projects-migrated";
 /** edits that hadn't reached the server when the page was hidden */
 const PENDING_KEY = "excalidraw-project-pending";
 
@@ -181,10 +183,32 @@ class ProjectSync {
    * Picks the project to open and returns its scene, or null when there is
    * no projects server. `newProjectName` opens a new empty project instead,
    * used when a shared link is imported.
+   *
+   * The app can start loading twice in a row; the second call gets the
+   * first call's result, so nothing is created twice.
    */
-  async load(
-    opts: { newProjectName?: string } = {},
-  ): Promise<LoadedScene | null> {
+  load(opts: { newProjectName?: string } = {}): Promise<LoadedScene | null> {
+    if (!this.loading) {
+      this.loading = this.loadOnce(opts)
+        .catch((error) => {
+          // fall back to the canvas in browser storage, without syncing
+          console.error("loading projects failed", error);
+          this.project = null;
+          appJotaiStore.set(projectsStatusAtom, "off");
+          return null;
+        })
+        .finally(() => {
+          this.loading = null;
+        });
+    }
+    return this.loading;
+  }
+
+  private loading: Promise<LoadedScene | null> | null = null;
+
+  private async loadOnce(opts: {
+    newProjectName?: string;
+  }): Promise<LoadedScene | null> {
     let projects: ProjectMeta[];
     try {
       projects = await projectsApi.list(START_TIMEOUT);
@@ -198,6 +222,29 @@ class ProjectSync {
       await this.flush();
     }
 
+    // first time this browser sees projects: the canvas it had before
+    // becomes a project of its own, and opens unless a link asks otherwise
+    let migrated: ProjectMeta | undefined;
+    if (!storage.get(localStorage, MIGRATED_KEY)) {
+      // set first: other tabs may be starting at the same moment
+      storage.set(localStorage, MIGRATED_KEY, "1");
+      const local = importFromLocalStorage();
+      if (getNonDeletedElements(local.elements).length) {
+        try {
+          migrated = await projectsApi.create({
+            name: "My canvas",
+            elements: local.elements,
+            appState: local.appState ? projectAppState(local.appState) : {},
+          });
+        } catch (error) {
+          // try again next time
+          storage.set(localStorage, MIGRATED_KEY, null);
+          throw error;
+        }
+        projects = [migrated, ...projects];
+      }
+    }
+
     let project: ProjectMeta | undefined;
     if (opts.newProjectName) {
       project = await projectsApi.create({ name: opts.newProjectName });
@@ -205,6 +252,7 @@ class ProjectSync {
     } else {
       const wanted = [
         projectFromUrl(),
+        migrated?.id,
         this.project?.id,
         storage.get(sessionStorage, TAB_PROJECT_KEY),
         storage.get(localStorage, LAST_PROJECT_KEY),
@@ -215,14 +263,7 @@ class ProjectSync {
           .find(Boolean) || sortProjects(projects).find((p) => !p.archived);
     }
     if (!project) {
-      // first run: the canvas from before projects becomes the first project
-      const local = importFromLocalStorage();
-      const keep = getNonDeletedElements(local.elements).length > 0;
-      project = await projectsApi.create({
-        name: keep ? "My canvas" : "Untitled",
-        elements: keep ? local.elements : [],
-        appState: keep && local.appState ? projectAppState(local.appState) : {},
-      });
+      project = await projectsApi.create({ name: "Untitled" });
       projects = [project, ...projects];
     }
     removeProjectFromUrl();
@@ -288,7 +329,8 @@ class ProjectSync {
       }
       return;
     }
-    if (hash !== this.syncedHash) {
+    // images load after the elements, so check for unsent files too
+    if (hash !== this.syncedHash || this.missingFiles().length) {
       this.schedulePush();
     }
   }
