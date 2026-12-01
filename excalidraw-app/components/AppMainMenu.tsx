@@ -4,15 +4,19 @@ import {
   eyeIcon,
 } from "@excalidraw/excalidraw/components/icons";
 import { useI18n } from "@excalidraw/excalidraw/i18n";
-import { MainMenu } from "@excalidraw/excalidraw/index";
+import { MainMenu, useExcalidrawAPI } from "@excalidraw/excalidraw/index";
 import React from "react";
 
-import { isDevEnv } from "@excalidraw/common";
+import { DEFAULT_SIDEBAR, isDevEnv } from "@excalidraw/common";
 
 import type { Theme } from "@excalidraw/element/types";
 
 import { LanguageList } from "../app-language/LanguageList";
 import { isExcalidrawPlusSignedUser } from "../app_constants";
+
+import { useAtomValue } from "../app-jotai";
+import { PROJECTS_SIDEBAR_TAB, projectsIcon } from "../projects/ProjectsPanel";
+import { projectsStatusAtom } from "../projects/projectSync";
 
 import { saveDebugState } from "./DebugCanvas";
 
@@ -24,8 +28,24 @@ export const AppMainMenu: React.FC<{
   refresh: () => void;
 }> = React.memo((props) => {
   const { t } = useI18n();
+  const excalidrawAPI = useExcalidrawAPI();
+  const hasProjects = useAtomValue(projectsStatusAtom) !== "off";
   return (
     <MainMenu>
+      {hasProjects && (
+        <MainMenu.Item
+          icon={projectsIcon}
+          onSelect={() =>
+            excalidrawAPI?.toggleSidebar({
+              name: DEFAULT_SIDEBAR.name,
+              tab: PROJECTS_SIDEBAR_TAB,
+              force: true,
+            })
+          }
+        >
+          Projects
+        </MainMenu.Item>
+      )}
       <MainMenu.DefaultItems.LoadScene />
       <MainMenu.DefaultItems.SaveToActiveFile />
       <MainMenu.DefaultItems.Export />

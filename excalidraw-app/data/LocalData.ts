@@ -119,6 +119,16 @@ const isQuotaExceededError = (error: any) => {
   );
 };
 
+/** Puts files in browser storage so the editor loads them like local ones. */
+export const saveFilesToBrowserStorage = async (files: BinaryFileData[]) => {
+  if (files.length) {
+    await setMany(
+      files.map((file) => [file.id, file]),
+      filesStore,
+    );
+  }
+};
+
 type SavingLockTypes = "collaboration";
 
 export class LocalData {

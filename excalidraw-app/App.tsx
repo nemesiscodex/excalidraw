@@ -21,6 +21,7 @@ import { ShareableLinkDialog } from "@excalidraw/excalidraw/components/Shareable
 import Trans from "@excalidraw/excalidraw/components/Trans";
 import {
   APP_NAME,
+  DEFAULT_SIDEBAR,
   EVENT,
   VERSION_TIMEOUT,
   debounce,
@@ -64,6 +65,7 @@ import {
 import type { RemoteExcalidrawElement } from "@excalidraw/excalidraw/data/reconcile";
 import type { RestoredDataState } from "@excalidraw/excalidraw/data/restore";
 import type {
+  ExcalidrawElement,
   FileId,
   NonDeletedExcalidrawElement,
   OrderedExcalidrawElement,
@@ -150,6 +152,11 @@ import "./index.scss";
 
 import { ExcalidrawPlusPromoBanner } from "./components/ExcalidrawPlusPromoBanner";
 import { AppSidebar } from "./components/AppSidebar";
+import { projectSync } from "./projects/projectSync";
+import {
+  PROJECTS_SIDEBAR_TAB,
+  ProjectsTrigger,
+} from "./projects/ProjectsPanel";
 
 import type { CollabAPI } from "./collab/Collab";
 
@@ -232,7 +239,26 @@ const initializeScene = async (opts: {
   );
   const externalUrlMatch = window.location.hash.match(/^#url=(.*)$/);
 
-  const localDataState = importFromLocalStorage();
+  // with a projects server, the open project is the canvas; an imported
+  // link opens in a new project instead of replacing the current one
+  const projectScene = await projectSync.load(
+    jsonBackendMatch || externalUrlMatch
+      ? { newProjectName: `Imported ${new Date().toLocaleString()}` }
+      : {},
+  );
+  const browserDataState = importFromLocalStorage();
+  const localDataState = projectScene
+    ? {
+        elements: projectScene.elements as ExcalidrawElement[],
+        appState: {
+          ...(browserDataState.appState ?? getDefaultAppState()),
+          ...(projectScene.hasViewport
+            ? {}
+            : { scrollX: 0, scrollY: 0, zoom: getDefaultAppState().zoom }),
+          ...projectScene.appState,
+        } as AppState,
+      }
+    : browserDataState;
 
   let scene: Omit<
     RestoredDataState,
@@ -248,6 +274,9 @@ const initializeScene = async (opts: {
     }),
     appState: restoreAppState(localDataState?.appState, null),
   };
+  if (projectScene && !projectScene.hasViewport) {
+    scene.scrollToContent = true;
+  }
 
   let roomLinkData = getCollaborationLinkData(window.location.href);
   const isExternalScene = !!(id || jsonBackendMatch || roomLinkData);
@@ -564,6 +593,8 @@ const ExcalidrawWrapper = () => {
       return;
     }
 
+    projectSync.attach(excalidrawAPI, () => !!collabAPI?.isCollaborating());
+
     initializeScene({ collabAPI, excalidrawAPI }).then(async (data) => {
       loadImages(data, /* isInitialLoad */ true);
       initialStatePromiseRef.current.promise.resolve(data.scene);
@@ -605,7 +636,10 @@ const ExcalidrawWrapper = () => {
         ((collabAPI && !collabAPI.isCollaborating()) || isCollabDisabled)
       ) {
         // don't sync if local state is newer or identical to browser state
-        if (isBrowserStorageStateNewer(STORAGE_KEYS.VERSION_DATA_STATE)) {
+        if (
+          !projectSync.enabled &&
+          isBrowserStorageStateNewer(STORAGE_KEYS.VERSION_DATA_STATE)
+        ) {
           const localDataState = importFromLocalStorage();
           const username = importUsernameFromLocalStorage();
           setLangCode(getPreferredLanguage());
@@ -684,6 +718,7 @@ const ExcalidrawWrapper = () => {
     document.addEventListener(EVENT.VISIBILITY_CHANGE, visibilityChange, false);
     window.addEventListener(EVENT.FOCUS, visibilityChange, false);
     return () => {
+      projectSync.detach();
       window.removeEventListener(EVENT.HASHCHANGE, onHashChange, false);
       window.removeEventListener(EVENT.UNLOAD, onUnload, false);
       window.removeEventListener(EVENT.BLUR, visibilityChange, false);
@@ -761,6 +796,8 @@ const ExcalidrawWrapper = () => {
         }
       });
     }
+
+    projectSync.onSceneChange(appState);
 
     // Render the debug scene if the debug canvas is available
     if (debugCanvasRef.current && excalidrawAPI) {
@@ -1011,12 +1048,29 @@ const ExcalidrawWrapper = () => {
         theme={editorTheme}
         onThemeChange={setAppTheme}
         renderTopRightUI={(isMobile) => {
-          if (isMobile || !collabAPI || !isCollabAvailable) {
+          if (isMobile) {
             return null;
+          }
+          const projectsTrigger = (
+            <ProjectsTrigger
+              onOpen={() =>
+                excalidrawAPI?.toggleSidebar({
+                  name: DEFAULT_SIDEBAR.name,
+                  tab: PROJECTS_SIDEBAR_TAB,
+                  force: true,
+                })
+              }
+            />
+          );
+          if (!collabAPI || !isCollabAvailable) {
+            return (
+              <div className="excalidraw-ui-top-right">{projectsTrigger}</div>
+            );
           }
 
           return (
             <div className="excalidraw-ui-top-right">
+              {projectsTrigger}
               {excalidrawAPI?.getEditorInterface().formFactor === "desktop" && (
                 <ExcalidrawPlusPromoBanner
                   isSignedIn={isExcalidrawPlusSignedUser}

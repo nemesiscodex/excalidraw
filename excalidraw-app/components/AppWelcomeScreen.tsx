@@ -4,13 +4,16 @@ import { useI18n } from "@excalidraw/excalidraw/i18n";
 import { WelcomeScreen } from "@excalidraw/excalidraw/index";
 import React from "react";
 
+import { useAtomValue } from "../app-jotai";
 import { isExcalidrawPlusSignedUser } from "../app_constants";
+import { projectsStatusAtom } from "../projects/projectSync";
 
 export const AppWelcomeScreen: React.FC<{
   onCollabDialogOpen: () => any;
   isCollabEnabled: boolean;
 }> = React.memo((props) => {
   const { t } = useI18n();
+  const hasProjects = useAtomValue(projectsStatusAtom) !== "off";
   let headingContent;
 
   if (isExcalidrawPlusSignedUser) {
@@ -32,6 +35,14 @@ export const AppWelcomeScreen: React.FC<{
         }
         return bit;
       });
+  } else if (hasProjects) {
+    headingContent = (
+      <>
+        This project is saved on your Excalidraw server.
+        <br />
+        Find your other projects in the Projects panel.
+      </>
+    );
   } else {
     headingContent = (
       <>

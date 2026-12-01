@@ -508,6 +508,11 @@ export default defineConfig(({ mode }) => {
       }),
       createHtmlPlugin({
         minify: true,
+        // this plugin reads .env files only; pass the effective value so the
+        // analytics script in index.html follows VITE_APP_ENABLE_TRACKING
+        inject: {
+          data: { ENABLE_TRACKING: envVars.VITE_APP_ENABLE_TRACKING ?? "" },
+        },
       }),
     ],
     publicDir: "../public",

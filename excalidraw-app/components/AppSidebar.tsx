@@ -6,6 +6,14 @@ import {
 import { LinkButton } from "@excalidraw/excalidraw/components/LinkButton";
 import { useUIAppState } from "@excalidraw/excalidraw/context/ui-appState";
 
+import { useAtomValue } from "../app-jotai";
+import {
+  PROJECTS_SIDEBAR_TAB,
+  ProjectsPanel,
+  projectsIcon,
+} from "../projects/ProjectsPanel";
+import { projectsStatusAtom } from "../projects/projectSync";
+
 import "./AppSidebar.scss";
 
 type SidebarPromoCopyProps = {
@@ -67,10 +75,22 @@ const SidebarPromoCopy = (props: SidebarPromoCopyProps) => {
 
 export const AppSidebar = () => {
   const { theme, openSidebar } = useUIAppState();
+  const hasProjects = useAtomValue(projectsStatusAtom) !== "off";
 
   return (
     <DefaultSidebar>
       <DefaultSidebar.TabTriggers>
+        {hasProjects && (
+          <Sidebar.TabTrigger
+            tab={PROJECTS_SIDEBAR_TAB}
+            title="Projects"
+            style={{
+              opacity: openSidebar?.tab === PROJECTS_SIDEBAR_TAB ? 1 : 0.4,
+            }}
+          >
+            {projectsIcon}
+          </Sidebar.TabTrigger>
+        )}
         <Sidebar.TabTrigger
           tab="comments"
           style={{ opacity: openSidebar?.tab === "comments" ? 1 : 0.4 }}
@@ -84,6 +104,11 @@ export const AppSidebar = () => {
           {presentationIcon}
         </Sidebar.TabTrigger>
       </DefaultSidebar.TabTriggers>
+      {hasProjects && (
+        <Sidebar.Tab tab={PROJECTS_SIDEBAR_TAB}>
+          <ProjectsPanel />
+        </Sidebar.Tab>
+      )}
       <Sidebar.Tab tab="comments">
         <div className="app-sidebar-promo-container">
           <div
